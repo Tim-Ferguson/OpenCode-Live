@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>LivePanel</string>
+<key>CFBundleIdentifier</key><string>local.opencode.livepanel</string>
+<key>CFBundleName</key><string>OpenCode Live</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Dictate commands when you press the microphone.</string>
+</dict></plist>
