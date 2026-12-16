@@ -88,6 +88,7 @@ import AVFoundation
         }
     }
     private var recorder: VoiceCapture?
+    @Published var shortcutAvailable = false
     @Published var level: Float = 0
     var holding = false
     private var watchdog: Task<Void, Never>?
@@ -395,8 +396,10 @@ extension Live {
 final class Floating: NSPanel {override var canBecomeKey:Bool {true}}
 @MainActor final class Host:NSObject,NSApplicationDelegate {
     let live=Live()
+    private var trigger: VoiceTrigger?
     let panel=Floating(contentRect:.init(x:0,y:0,width:116,height:40),styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
     func applicationDidFinishLaunching(_ notification:Notification){
+        trigger = VoiceTrigger(live: live)
         panel.isFloatingPanel=true;panel.level = .floating;panel.hidesOnDeactivate=false;panel.isMovableByWindowBackground=true
         panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]
         let view = NSHostingView(rootView: VoicePill(live: live) { [weak self] size in
@@ -422,7 +425,7 @@ final class Floating: NSPanel {override var canBecomeKey:Bool {true}}
         panel.setFrame(frame.integral, display: true)
         panel.invalidateShadow()
     }
-    func applicationWillTerminate(_ notification:Notification){live.stop();live.stopWatch()}
+    func applicationWillTerminate(_ notification:Notification){trigger?.invalidate();live.stop();live.stopWatch()}
 }
 @main
 struct OpenCodeLive {

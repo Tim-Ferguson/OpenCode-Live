@@ -57,6 +57,12 @@ struct Composer: View {
             }.font(.callout)
             Divider()
             HStack {
+                Label("Start listening", systemImage: "waveform")
+                Spacer()
+                Text(live.shortcutAvailable ? "⌥ ⇧ Space" : "Use menu bar · Shortcut unavailable")
+                    .foregroundStyle(.secondary)
+            }.font(.callout)
+            HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Auto-send voice").fontWeight(.medium)
                     Text(live.autoSend ? "You have 2 seconds to cancel. Drafts and images need review."
