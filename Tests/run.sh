@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 ./build.sh
+swiftc Panel/SpeechBoundary.swift Tests/SpeechBoundaryTests.swift -o build/boundary-tests
+build/boundary-tests
 swiftc Panel/VoiceActivity.swift Tests/VoiceActivityTests.swift -o build/activity-tests
 build/activity-tests
 swiftc Panel/VoiceActivity.swift Panel/VoiceCapture.swift Tests/VoiceCaptureTests.swift -o build/voice-tests

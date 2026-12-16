@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 
 @main
 struct VoiceFlowTests {
@@ -9,7 +10,7 @@ struct VoiceFlowTests {
         let mock = dir.appendingPathComponent("cli")
         let script = """
         #!/bin/sh
-        echo call >> "$(dirname "$0")/calls"
+        echo "$*" >> "$(dirname "$0")/calls"
         echo '{"type":"text","part":{"text":"Received"}}'
         """
         try script.write(to: mock, atomically: true, encoding: .utf8)
@@ -26,7 +27,10 @@ struct VoiceFlowTests {
         try file.read(into: audio)
         let speech = Array(UnsafeBufferPointer(start: audio.floatChannelData![0], count: Int(audio.frameLength)))
         var receive: Live.AudioReceiver?
-        let live = Live(cli: mock, requestMic: { true }, startMic: { _, sink in receive = sink })
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let privacy = PrivacyWindow(granted: { _ in false }, open: { _ in })
+        let live = Live(cli: mock, privacy: privacy, requestMic: { true }, startMic: { _, sink in receive = sink })
         live.autoSend = true
         live.warm()
         func wait(_ condition: () -> Bool) async throws {
@@ -36,39 +40,58 @@ struct VoiceFlowTests {
             }
             fatalError("Timed out: \(live.status) \(live.reply)")
         }
-        func dictate() async throws {
+        func quiet(_ seconds: Double) {
+            receive?([Float](repeating: 0, count: Int(seconds * 48000)), 48000)
+        }
+        func start() async throws {
             receive = nil
             live.mic()
             try await wait { receive != nil }
             receive?(speech, 48000)
-            try await Task.sleep(for: .milliseconds(150))
+            quiet(0.25)
+            try await wait { !live.partial.isEmpty }
             precondition(live.listening)
-            receive?([Float](repeating: 0, count: 81000), 48000)
-            try await wait { !live.busy && !live.listening }
-            precondition(live.input.lowercased().contains("calculator"))
         }
-        try await dictate()
-        precondition(live.countdown > 0)
-        try await wait { live.reply.contains("Received") && !live.busy }
-        precondition(live.input.isEmpty && live.lastRequest.lowercased().contains("calculator"))
+        func finish() async throws {
+            quiet(0.55) // Punctuated command should dispatch within 800 ms of silence.
+            precondition(!live.listening)
+            try await wait { !live.busy }
+        }
+        try await start()
+        try await finish()
+        precondition(live.reply.contains("Received") && live.input.isEmpty)
+        precondition(live.lastRequest.lowercased().contains("calculator"))
 
-        try await dictate()
-        live.mic() // Same trigger during countdown cancels without losing text.
-        precondition(live.countdown == 0 && !live.input.isEmpty)
-        try await dictate() // Existing draft.
-        precondition(live.countdown == 0)
+        live.input = "private typed draft"
+        try await start()
+        receive?(speech, 48000) // Speech resumed. Discard the first proposed ending.
+        quiet(0.25)
+        try await wait { live.partial.lowercased().components(separatedBy: "calculator").count == 3 }
+        try await finish()
+        precondition(live.input == "private typed draft" && live.reply.contains("Received"))
+        precondition(live.lastRequest.lowercased().components(separatedBy: "calculator").count == 3)
+
+        try await start()
+        live.stop()
+        quiet(3) // A callback queued before cancellation must not send.
+        precondition(!live.listening && !live.busy && live.input == "private typed draft")
+
+        live.autoSend = false
+        try await start()
+        try await finish()
+        precondition(live.input.lowercased().hasPrefix("private typed draft open calculator"))
+        live.autoSend = true
         live.input = ""
         live.autoScreen = true
-        try await dictate()
-        precondition(live.countdown == 0)
-        live.autoScreen = false
-        live.input = ""
-        try await dictate()
-        live.input += " edited"
-        try await Task.sleep(for: .milliseconds(2200))
+        try await start()
+        try await finish()
+        precondition(privacy.current == .screen && live.input.lowercased().contains("calculator"))
+        privacy.close()
+
         let calls = try String(contentsOf: dir.appendingPathComponent("calls"), encoding: .utf8)
-        precondition(calls == "call\n")
+        precondition(calls.split(separator: "\n").count == 2)
+        precondition(!calls.contains("private typed draft") && !calls.contains("--file"))
         live.stop()
-        print("Voice request sent once. Cancel, draft, image and edit checks passed.")
+        print("Voice auto-send, resumed speech, draft isolation, cancellation and permission checks passed.")
     }
 }
