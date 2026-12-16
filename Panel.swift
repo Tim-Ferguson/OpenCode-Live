@@ -5,7 +5,33 @@ import ScreenCaptureKit
 import AVFoundation
 
 @MainActor final class Live: ObservableObject {
-    @Published var input = ""
+    @Published var input = "" { didSet { cancelPending() } }
+    @Published var autoSend = false { didSet { cancelPending() } }
+    @Published var countdown = 0
+    @Published var lastRequest = ""
+    private var pending: Task<Void, Never>?
+    private var maySendVoice = false
+
+    func cancelPending() {
+        pending?.cancel()
+        pending = nil
+        if countdown != 0 { countdown = 0 }
+    }
+
+    private func scheduleVoiceSend() {
+        guard autoSend, !share, !autoScreen else { return }
+        countdown = 2
+        pending = Task { [weak self] in
+            for remaining in [1, 0] {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.countdown = remaining
+            }
+            self?.pending = nil
+            self?.send()
+        }
+    }
+
     @Published var reply = "Hold the mic while speaking or click to start and stop. Parakeet transcribes locally when you finish."
     @Published var status = "Ready"
     @Published var listening = false
@@ -13,10 +39,10 @@ import AVFoundation
     @Published var watching = false
     @Published var frame: NSImage?
     @Published var target = ""
-    @Published var autoScreen=false
+    @Published var autoScreen=false { didSet { cancelPending() } }
     private var snapshot:Task<Void,Never>?
     private var shotID=UUID()
-    @Published var share = false
+    @Published var share = false { didSet { cancelPending() } }
     private var capture: Task<Void,Never>?
     private var process: Process?
     private var session: String?
@@ -107,6 +133,7 @@ import AVFoundation
         decoder=nil;commands=nil
     }
     private func silence(){
+        cancelPending()
         speechID=UUID()
         watchdog?.cancel(); watchdog = nil; level = 0
         recorder?.stop();recorder=nil
@@ -143,6 +170,7 @@ import AVFoundation
         self.recorder = nil
         listening = false
         let id = speechID
+        let canSend = maySendVoice && recorder.activity.heardSpeech
         busy = true
         decoding = true
         status = "Transcribing"
@@ -153,7 +181,15 @@ import AVFoundation
                 let text = try await decode(url, id: id)
                 guard speechID == id else { return }
                 if text.isEmpty { reply = "No speech detected. Check Sound → Input." }
-                else { input += (input.isEmpty ? "" : " ") + text }
+                else {
+                    let empty = input.isEmpty
+                    input += (empty ? "" : " ") + text
+                    decoding = false
+                    busy = false
+                    silence()
+                    if empty && canSend { scheduleVoiceSend() }
+                    return
+                }
                 decoding = false
             } catch {
                 guard speechID == id else { return }
@@ -167,6 +203,7 @@ import AVFoundation
         guard !busy else{return}
         if listening {finishMic();return}
         silence();let id=speechID
+        maySendVoice = autoSend && input.isEmpty && !autoScreen && !share
         listening=true;status="Starting…"
         Task { [self] in
             let allowed=await AVCaptureDevice.requestAccess(for:.audio)
@@ -206,7 +243,10 @@ import AVFoundation
             level = recorder.level
             status = "Listening · \(Int(recorder.activity.duration))s"
             switch end {
-            case .pause, .limit: finishMic()
+            case .pause: finishMic()
+            case .limit:
+                maySendVoice = false
+                finishMic()
             case .timeout:
                 silence()
                 reply = "No speech detected. Check Sound → Input."
@@ -283,6 +323,7 @@ import AVFoundation
         p.currentDirectoryURL=FileManager.default.temporaryDirectory
         var env=ProcessInfo.processInfo.environment;env["PATH"]="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";p.environment=env
         do {try p.run()} catch {if let file {try? FileManager.default.removeItem(at:file)};reply=error.localizedDescription;return}
+        lastRequest = text
         process=p;busy=true;input="";reply="";status="Thinking"
         Task {
             defer {if let file {try? FileManager.default.removeItem(at:file)}}
@@ -352,6 +393,11 @@ struct PanelView: View {
                 Button {live.sessionReset()} label:{Image(systemName:"plus.bubble")}.disabled(live.busy).help("New session")
                 Button {NSApp.terminate(nil)} label:{Image(systemName:"xmark")}.help("Quit")
             }.buttonStyle(.plain)
+            if live.countdown > 0 {
+                Button("Cancel send (\(live.countdown))") { live.cancelPending() }
+            } else {
+                Toggle("Auto-send voice", isOn: $live.autoSend).disabled(live.listening || live.busy)
+            }
             if live.watching {
                 if let frame=live.frame {Image(nsImage:frame).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:140)}
                 HStack {
@@ -376,7 +422,7 @@ struct PanelView: View {
     }
 }
 extension Live {
-    func sessionReset(){silence();stopWatch();session=nil;reply="New conversation";input=""}
+    func sessionReset(){lastRequest = ""; silence();stopWatch();session=nil;reply="New conversation";input=""}
 }
 final class Floating: NSPanel {override var canBecomeKey:Bool {true}}
 @MainActor final class Host:NSObject,NSApplicationDelegate {
