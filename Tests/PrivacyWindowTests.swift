@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 @main
 struct PrivacyWindowTests {
@@ -7,14 +6,6 @@ struct PrivacyWindowTests {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
         let fixture = URL(fileURLWithPath: "/Applications/Voice Test.app", isDirectory: true)
-        let item = PrivacyCard.dragItem(fixture)
-        let data: Data = try await withCheckedThrowingContinuation { continuation in
-            _ = item.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
-                if let data { continuation.resume(returning: data) }
-                else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
-            }
-        }
-        precondition(URL(dataRepresentation: data, relativeTo: nil) == fixture)
         var permissions: Set<PrivacyAccess> = [.screen]
         var opened: [URL] = []
         var results: [Bool] = []
@@ -24,6 +15,16 @@ struct PrivacyWindowTests {
         precondition(!guide.require(.accessibility, application: fixture) { results.append($0) })
         precondition(opened == [PrivacyAccess.accessibility.settingsURL])
         let panel = application.windows.first { $0.isVisible && $0 is NSPanel }!
+        func dragView(in view: NSView) -> ApplicationDragView? {
+            if let source = view as? ApplicationDragView { return source }
+            return view.subviews.compactMap { dragView(in: $0) }.first
+        }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let source = dragView(in: panel.contentView!)!
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        precondition(pasteboard.writeObjects([source.url! as NSURL]))
+        precondition(pasteboard.string(forType: .fileURL) == fixture.absoluteString)
         precondition(!guide.require(.accessibility))
         precondition(application.windows.filter { $0.isVisible && $0 is NSPanel }.count == 1)
         permissions.insert(.accessibility)

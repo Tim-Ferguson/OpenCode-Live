@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct PrivacyCard: View {
     let access: PrivacyAccess
@@ -38,7 +37,7 @@ struct PrivacyCard: View {
                     Label("Drag", systemImage: "hand.draw").font(.callout).foregroundStyle(.mint)
                 }.padding(10).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     .contentShape(Rectangle())
-                    .onDrag { Self.dragItem(application) }
+                    .overlay { ApplicationDrag(url: application) }
                     .accessibilityHint("Drag this app into System Settings")
             }
             HStack {
@@ -63,15 +62,42 @@ struct PrivacyCard: View {
         }
         .environment(\.colorScheme, .dark)
     }
+}
 
-    static func dragItem(_ url: URL) -> NSItemProvider {
-        let provider = NSItemProvider()
-        provider.suggestedName = url.lastPathComponent
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier,
-                                            visibility: .all) { completion in
-            completion(url.dataRepresentation, nil)
-            return nil
-        }
-        return provider
+// NSItemProvider can stage a copy in the SwiftUI drag cache. Settings needs
+// the exact installed file URL, so write it directly to the drag pasteboard.
+private struct ApplicationDrag: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> ApplicationDragView {
+        let view = ApplicationDragView()
+        view.url = url
+        return view
+    }
+
+    func updateNSView(_ view: ApplicationDragView, context: Context) {
+        view.url = url
+    }
+}
+
+final class ApplicationDragView: NSView, NSDraggingSource {
+    var url: URL?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let url else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        item.setDraggingFrame(NSRect(x: point.x - 20, y: point.y - 20, width: 40, height: 40),
+                              contents: icon)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession,
+                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
     }
 }
