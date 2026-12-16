@@ -9,6 +9,7 @@ import AVFoundation
     private let requestMic: () async -> Bool
     private let startMic: @MainActor (VoiceCapture, @escaping AudioReceiver) throws -> Void
     private let cli: URL
+    let privacy = PrivacyWindow()
 
     init(cli: URL = URL(fileURLWithPath: "/opt/homebrew/bin/opencode"),
          requestMic: @escaping () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) },
@@ -71,8 +72,14 @@ import AVFoundation
     func stopWatch(){
         capture?.cancel(); capture=nil; watching=false; frame=nil; target=""; share=false
     }
+    func setDisplaySharing(_ enabled: Bool) {
+        cancelPending()
+        if !enabled || privacy.require(.screen) { autoScreen = enabled }
+    }
+
     func watch(){
         if watching { stopWatch(); return }
+        guard privacy.require(.screen) else { return }
         guard let app=NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else {
             reply="Focus the app you want to watch, then click Preview."; return
         }
@@ -230,7 +237,11 @@ import AVFoundation
         Task { [self] in
             let allowed = await requestMic()
             guard speechID==id,listening else{return}
-            guard allowed else {silence();reply="Allow OpenCode Live in Privacy & Security → Microphone.";return}
+            guard allowed else {
+                silence()
+                privacy.require(.microphone)
+                return
+            }
             do {
                 let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
@@ -297,6 +308,9 @@ import AVFoundation
         let text=input.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !busy,!text.isEmpty else{return}
         silence()
+        if share || autoScreen {
+            guard privacy.require(.screen) else { return }
+        }
         if share || !autoScreen {launch(text,nil);return}
         let token=UUID();shotID=token
         busy=true;status="Capturing display"
@@ -440,7 +454,7 @@ final class Floating: NSPanel {override var canBecomeKey:Bool {true}}
         panel.setFrame(frame.integral, display: true)
         panel.invalidateShadow()
     }
-    func applicationWillTerminate(_ notification:Notification){trigger?.invalidate();live.stop();live.stopWatch()}
+    func applicationWillTerminate(_ notification:Notification){trigger?.invalidate();live.privacy.close();live.stop();live.stopWatch()}
 }
 #if !PANEL_TESTS
 @main

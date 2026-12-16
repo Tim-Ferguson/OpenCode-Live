@@ -51,7 +51,7 @@ struct Composer: View {
                        systemImage: "macwindow", action: live.watch)
                     .buttonStyle(.plain).disabled(locked)
                 Spacer()
-                Toggle("Send display", isOn: $live.autoScreen)
+                Toggle("Send display", isOn: Binding(get: { live.autoScreen }, set: live.setDisplaySharing))
                     .disabled(locked || live.share)
                     .help("Send the display under your pointer to the model with each request")
             }.font(.callout)
