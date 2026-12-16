@@ -106,10 +106,12 @@ import AVFoundation
         return candidate.text
     }
     private var nextPreview = 0.65
+    private var retryPreviewAfter = 0.0
     private var decoding=false
 
     private func previewSpeech(_ take: VoiceCapture) {
         guard !previewing, let folder, take.activity.heardSpeech,
+              take.activity.duration >= retryPreviewAfter,
               completeText(for: take) == nil else { return }
         // Decode the full phrase during the pause, even if we just drew a partial.
         let ending = take.activity.quiet >= 0.20
@@ -139,7 +141,10 @@ import AVFoundation
                 }
             } catch {
                 // A missing preview must not prevent a final pass.
-                if speechID == id && listening { shutdown() }
+                if speechID == id && listening {
+                    retryPreviewAfter = take.activity.duration + 1
+                    shutdown()
+                }
             }
         }
     }
@@ -163,6 +168,7 @@ import AVFoundation
         decoding = false
         previewing = false
         nextPreview = 0.65
+        retryPreviewAfter = 0
         partial = ""
         candidate = nil
         if let folder {try? FileManager.default.removeItem(at:folder)}
@@ -173,7 +179,9 @@ import AVFoundation
         warm()
         guard let job = decoder, let commands, job.isRunning else { throw CocoaError(.fileReadUnknown) }
         try commands.fileHandleForWriting.write(contentsOf: Data((url.path + "\n").utf8))
-        for _ in 0..<1200 {
+        // Keep the cold-start budget independent of how often we poll.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(96))
+        while ContinuousClock.now < deadline {
             guard speechID == id else { throw CancellationError() }
             if let result = try? String(contentsOfFile: url.path + ".txt", encoding: .utf8) {
                 return result.trimmingCharacters(in: .whitespacesAndNewlines)
