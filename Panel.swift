@@ -315,8 +315,13 @@ final class Floating: NSPanel {override var canBecomeKey:Bool {true}}
     }
     func applicationWillTerminate(_ notification:Notification){live.stop();live.stopWatch()}
 }
-let app=NSApplication.shared
-let host=MainActor.assumeIsolated { Host() }
-app.delegate=host
-app.setActivationPolicy(.accessory)
-app.run()
+@main
+struct OpenCodeLive {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let host = Host()
+        app.delegate = host
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(host) { app.run() }
+    }
+}
