@@ -6,7 +6,12 @@ import AVFoundation
 
 @MainActor final class Live: ObservableObject {
     @Published var input = "" { didSet { cancelPending() } }
-    @Published var autoSend = false { didSet { cancelPending() } }
+    @Published var autoSend = UserDefaults.standard.object(forKey: "autoSendVoice") as? Bool ?? true {
+        didSet {
+            cancelPending()
+            UserDefaults.standard.set(autoSend, forKey: "autoSendVoice")
+        }
+    }
     @Published var countdown = 0
     @Published var lastRequest = ""
     private var pending: Task<Void, Never>?
@@ -201,6 +206,7 @@ import AVFoundation
     }
     func mic(){
         guard !busy else{return}
+        if countdown > 0 { cancelPending(); return }
         if listening {finishMic();return}
         silence();let id=speechID
         maySendVoice = autoSend && input.isEmpty && !autoScreen && !share
@@ -370,11 +376,13 @@ struct MicControl:NSViewRepresentable {
     func makeNSView(context:Context)->MicButton {
         let b=MicButton()
         b.live=live;b.isBordered = false;b.imagePosition = .imageOnly
-        b.toolTip="Hold to talk, or click and pause to finish"
+
         return b
     }
     func updateNSView(_ b:MicButton,context:Context){
         b.isEnabled = !live.busy && live.countdown == 0
+        b.toolTip = live.autoSend ? "Speak, then pause to send. Hold for longer pauses."
+                                   : "Speak, then pause to review. Hold for longer pauses."
         let label=live.listening ? "Stop dictation":"Microphone"
         b.image=NSImage(systemSymbolName:live.listening ? "stop.circle.fill":"mic.fill",accessibilityDescription:label)
         b.contentTintColor=live.listening ? .systemRed : .white
