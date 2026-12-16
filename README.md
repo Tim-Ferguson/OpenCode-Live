@@ -1,6 +1,6 @@
 # OpenCode Live
 
-A floating macOS panel for controlling desktop apps through OpenCode. Type a request or dictate it locally with Parakeet, review the text, and press Return to send. The desktop agent can inspect a window, click, type, and use keyboard shortcuts.
+A floating macOS panel for controlling desktop apps through OpenCode. Press **Option + Shift + Space**, speak, and pause to send a request. You can also click the waveform in the menu bar or the microphone in the pill. The desktop agent can inspect a window, click, type, and use keyboard shortcuts.
 
 This is an independent prototype. It uses OpenCode's CLI and your configured model account. Inference can consume credits.
 
@@ -21,16 +21,26 @@ open "build/OpenCode Live.app"
 
 The build downloads FluidAudio through Swift Package Manager and signs the app locally. To install it permanently, copy the app to your Applications folder before granting permissions. Rebuilding may reset macOS approvals.
 
-The helper needs Accessibility for input and Screen Recording for screenshots. Grant permissions only to the relevant host shown by macOS. The panel needs its own Screen Recording permission for display sharing and Microphone permission for voice.
+Expand the pill with the chevron and click the shield for **Permissions**. Open a setting, then drag the app into its list or use the + button. Turn on the switch yourself. Use the host macOS names in its prompt. For OpenCode Desktop, start with OpenCode for Accessibility (input) and Screen Recording (window screenshots). Give OpenCode Live microphone access for voice and Screen Recording for preview or display sharing. Reopen the relevant app after a permission change.
 
 ## Try it
 
-Start with “Open Calculator and list its buttons.” Check the destination before approving actions. The app must stay in front during input. Coordinate clicks use the foreground window image, with each axis scaled from 0 to 1000.
+Press **⌥⇧Space** and say “What is 23 times 19?” You should see a live transcript, a countdown, and the answer 437. Expand the pill to compare the submitted text with the reply. If another app owns the shortcut, use the menu bar waveform.
 
-- **Microphone** — Hold for at least 0.3 seconds and release, or click once to start and again to stop. Local transcription starts after recording stops. The speech helper expects Parakeet TDT 0.6B v3 in `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3`. Model weights are excluded. FluidAudio may download missing assets. Typed commands work independently.
-- **Send display** — Off by default. When enabled, each request includes a screenshot of the display under the pointer, including its menu bar. Check for sensitive content first.
-- **Preview window** — Shows a local preview. Window only next substitutes one window image for the next command.
-- **Stop** — Requests cancellation. It cannot undo actions or guarantee that an in-flight tool stops. The plus button starts a new conversation. Close the panel with ×.
+- **Tap to talk.** Start one recording per request. Pause for 1.6 seconds after speaking to finish. You have two seconds to cancel with the shortcut, the menu bar button or Cancel. You can edit the draft after canceling. Click × during recording to discard the take.
+- **Hold to talk.** Hold the pill microphone for at least 0.3 seconds and release to finish. Use this for longer pauses. You can also tap again to finish a recording.
+- **Review before sending.** Turn off **Auto-send voice** in the expanded pill. The app remembers your choice. Existing drafts and image attachments require a manual send. Type or edit the request and click the arrow to send.
+- **Timing.** If you stay quiet for 10 seconds after tapping, recording stops. At 60 seconds, review the transcript before sending. Background noise or a quiet microphone can affect pause detection.
+- **Local speech.** Parakeet revises the transcript while you talk and processes the whole recording when you finish. FluidAudio may download missing assets to `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3`. You can type while the model loads.
+- **Send display.** Turn this on to attach a screenshot of the display under the pointer, including its menu bar. Check for sensitive content first.
+- **Preview window.** Bring the target app to the front, then click Preview window. Select Window only next to substitute that image for the next command.
+- **Cancel and quit.** Click × to request cancellation during a run. You cannot undo actions or guarantee that a tool in progress will stop. Expand the idle pill and use the plus button for a new conversation or the power button to quit.
+
+For a desktop test, ask “Open Calculator and list its buttons.” Check the destination before approving actions. Keep the target app in front during input.
+
+## Local tests
+
+Run `./Tests/run.sh` on macOS with the Samantha voice available. The tests build the app, synthesize speech and run Parakeet. They use a mock CLI for the send and cancellation checks. They do not use your microphone or model account.
 
 ## Privacy and limitations
 
