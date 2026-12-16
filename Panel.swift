@@ -32,7 +32,7 @@ import AVFoundation
         }
     }
 
-    @Published var reply = "Hold the mic while speaking or click to start and stop. Parakeet transcribes locally when you finish."
+    @Published var reply = ""
     @Published var status = "Ready"
     @Published var listening = false
     @Published var busy = false
@@ -369,74 +369,50 @@ struct MicControl:NSViewRepresentable {
     @ObservedObject var live:Live
     func makeNSView(context:Context)->MicButton {
         let b=MicButton()
-        b.live=live;b.bezelStyle = .rounded;b.imagePosition = .imageOnly
-        b.toolTip="Hold to talk, or click to start and click again to stop"
+        b.live=live;b.isBordered = false;b.imagePosition = .imageOnly
+        b.toolTip="Hold to talk, or click and pause to finish"
         return b
     }
     func updateNSView(_ b:MicButton,context:Context){
-        b.isEnabled = !live.busy
+        b.isEnabled = !live.busy && live.countdown == 0
         let label=live.listening ? "Stop dictation":"Microphone"
         b.image=NSImage(systemSymbolName:live.listening ? "stop.circle.fill":"mic.fill",accessibilityDescription:label)
-        b.contentTintColor=live.listening ? .systemRed : .labelColor
+        b.contentTintColor=live.listening ? .systemRed : .white
         b.setAccessibilityLabel(label)
     }
 }
-struct PanelView: View {
-    @ObservedObject var live:Live
-    var body: some View {
-        VStack(alignment:.leading,spacing:12){
-            HStack {
-                Image(systemName:"waveform").foregroundStyle(.mint)
-                Text("OpenCode Live").font(.headline)
-                Spacer()
-                Text(live.status).foregroundStyle(.secondary)
-                Button {live.sessionReset()} label:{Image(systemName:"plus.bubble")}.disabled(live.busy).help("New session")
-                Button {NSApp.terminate(nil)} label:{Image(systemName:"xmark")}.help("Quit")
-            }.buttonStyle(.plain)
-            if live.countdown > 0 {
-                Button("Cancel send (\(live.countdown))") { live.cancelPending() }
-            } else {
-                Toggle("Auto-send voice", isOn: $live.autoSend).disabled(live.listening || live.busy)
-            }
-            if live.watching {
-                if let frame=live.frame {Image(nsImage:frame).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:140)}
-                HStack {
-                    Text(live.target).lineLimit(1)
-                    Spacer()
-                    Toggle("Window only next",isOn:$live.share).disabled(live.frame==nil || live.busy)
-                }.font(.caption)
-            }
-            ScrollView {Text(live.partial.isEmpty ? live.reply : live.partial).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(height:100)
-            HStack {
-                MicControl(live:live).frame(width:38,height:28)
-                TextField("Ask about your Mac",text:$live.input).onSubmit {live.send()}.disabled(live.busy)
-                if live.listening {Button("Done"){live.finishMic()}} else if live.busy {Button("Stop"){live.stop()}}
-                else {Button {live.send()} label:{Image(systemName:"arrow.up")}.buttonStyle(.borderedProminent).tint(.teal)}
-            }
-            HStack {
-                Button(live.watching ? "End preview":"Preview window"){live.watch()}.disabled(live.busy)
-                Spacer()
-                Toggle("Send display",isOn:$live.autoScreen).disabled(live.busy || live.share).help("Attach the display under the pointer to each command, including the menu bar. Sent to DeepSeek via OpenCode.")
-            }.font(.caption)
-        }.padding(16).frame(width:390).background(.regularMaterial)
-    }
-}
 extension Live {
-    func sessionReset(){lastRequest = ""; silence();stopWatch();session=nil;reply="New conversation";input=""}
+    func sessionReset(){lastRequest = ""; silence();stopWatch();session=nil;reply="";input=""}
 }
 final class Floating: NSPanel {override var canBecomeKey:Bool {true}}
 @MainActor final class Host:NSObject,NSApplicationDelegate {
     let live=Live()
-    let panel=Floating(contentRect:.init(x:0,y:0,width:390,height:250),styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
+    let panel=Floating(contentRect:.init(x:0,y:0,width:116,height:40),styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
     func applicationDidFinishLaunching(_ notification:Notification){
         panel.isFloatingPanel=true;panel.level = .floating;panel.hidesOnDeactivate=false;panel.isMovableByWindowBackground=true
         panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]
-        let view=NSHostingView(rootView:PanelView(live:live))
-        panel.contentView=view;panel.setContentSize(view.fittingSize)
-        view.wantsLayer=true;view.layer?.cornerRadius=16;view.layer?.masksToBounds=true
-        panel.isOpaque=false;panel.backgroundColor = .clear;panel.hasShadow=true
-        if let screen=NSScreen.main {panel.setFrameTopLeftPoint(.init(x:screen.visibleFrame.maxX-420,y:screen.visibleFrame.maxY-40))}
+        let view = NSHostingView(rootView: VoicePill(live: live) { [weak self] size in
+            DispatchQueue.main.async { self?.resize(size) }
+        })
+        view.sizingOptions = []
+        panel.contentView = view
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        if let screen = NSScreen.main {
+            let area = screen.visibleFrame
+            panel.setFrameTopLeftPoint(.init(x: area.midX - 58, y: area.maxY - 8))
+        }
         panel.orderFrontRegardless();live.warm()
+    }
+    private func resize(_ size: CGSize) {
+        guard let area = (panel.screen ?? NSScreen.main)?.visibleFrame,
+              size.width > 0, size.height > 0 else { return }
+        var frame = NSRect(origin: .zero, size: size)
+        frame.origin.x = min(max(area.minX, panel.frame.midX - size.width / 2), area.maxX - size.width)
+        frame.origin.y = max(area.minY, min(area.maxY, panel.frame.maxY) - size.height)
+        panel.setFrame(frame.integral, display: true)
+        panel.invalidateShadow()
     }
     func applicationWillTerminate(_ notification:Notification){live.stop();live.stopWatch()}
 }
