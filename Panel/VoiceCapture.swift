@@ -51,7 +51,7 @@ final class VoiceCapture {
         engine = nil
     }
 
-    func append(_ chunk: [Float], rate: Double, holding: Bool) throws -> VoiceActivity.End? {
+    func append(_ chunk: [Float], rate: Double, holding: Bool, pauseAfter: Double = 1.6) throws -> VoiceActivity.End? {
         guard !chunk.isEmpty, rate > 0, samples.isEmpty || self.rate == rate else {
             throw Failure.input
         }
@@ -59,7 +59,7 @@ final class VoiceCapture {
         samples.append(contentsOf: chunk)
         let rms = vDSP.rootMeanSquare(chunk)
         level = min(1, sqrt(rms * 10))
-        return activity.observe(rms: rms, seconds: Double(chunk.count) / rate, holding: holding)
+        return activity.observe(rms: rms, seconds: Double(chunk.count) / rate, holding: holding, pauseAfter: pauseAfter)
     }
 
     func write(to url: URL) throws {

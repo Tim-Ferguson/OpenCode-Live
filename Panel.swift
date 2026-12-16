@@ -119,11 +119,22 @@ import AVFoundation
     private var commands:Pipe?
     @Published var partial = ""
     private var previewing = false
+    // Only a snapshot that includes the end of the most recent word can be sent.
+    private var candidate: (lastVoice: Double, text: String)?
+
+    private func completeText(for take: VoiceCapture) -> String? {
+        guard let candidate, candidate.lastVoice == take.activity.lastVoice else { return nil }
+        return candidate.text
+    }
     private var nextPreview = 0.65
     private var decoding=false
 
     private func previewSpeech(_ take: VoiceCapture) {
-        guard !previewing, let folder, take.activity.duration >= nextPreview else { return }
+        guard !previewing, let folder, take.activity.heardSpeech,
+              completeText(for: take) == nil else { return }
+        // Decode the full phrase during the pause, even if we just drew a partial.
+        let ending = take.activity.quiet >= 0.20
+        guard ending || (take.activity.duration >= nextPreview && take.activity.quiet < 0.08) else { return }
         let id = speechID
         let url = folder.appendingPathComponent("preview.wav")
         previewing = true
@@ -132,16 +143,21 @@ import AVFoundation
             defer {
                 if speechID == id {
                     previewing = false
-                    nextPreview = take.activity.duration + 0.55
+                    nextPreview = take.activity.duration + 0.40
                     for suffix in ["", ".txt", ".error"] {
                         try? FileManager.default.removeItem(atPath: url.path + suffix)
                     }
                 }
             }
             do {
+                let activity = take.activity
                 try take.write(to: url)
                 let text = try await decode(url, id: id)
-                if speechID == id && listening { partial = text }
+                guard speechID == id && listening else { return }
+                partial = text
+                if activity.quiet >= 0.20 && activity.lastVoice == take.activity.lastVoice {
+                    candidate = (activity.lastVoice, text)
+                }
             } catch {
                 // A missing preview must not prevent a final pass.
                 if speechID == id && listening { shutdown() }
@@ -170,6 +186,7 @@ import AVFoundation
         previewing = false
         nextPreview = 0.65
         partial = ""
+        candidate = nil
         if let folder {try? FileManager.default.removeItem(at:folder)}
         folder=nil;listening=false
         if !busy {status="Ready"}
@@ -184,7 +201,7 @@ import AVFoundation
                 return result.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             if !job.isRunning || FileManager.default.fileExists(atPath: url.path + ".error") { break }
-            try await Task.sleep(for: .milliseconds(80))
+            try await Task.sleep(for: .milliseconds(20))
         }
         throw CocoaError(.fileReadUnknown)
     }
@@ -205,8 +222,13 @@ import AVFoundation
         Task {
             do {
                 guard speechID == id else { return }
-                try recorder.write(to: url)
-                let text = try await decode(url, id: id)
+                let text: String
+                if let complete = completeText(for: recorder), !complete.isEmpty {
+                    text = complete
+                } else {
+                    try recorder.write(to: url)
+                    text = try await decode(url, id: id)
+                }
                 guard speechID == id else { return }
                 if text.isEmpty { reply = "No speech detected. Check Sound → Input." }
                 else {
@@ -272,7 +294,8 @@ import AVFoundation
     private func receive(_ samples: [Float], rate: Double) {
         guard let recorder else { return }
         do {
-            let end = try recorder.append(samples, rate: rate, holding: holding)
+            let delay = completeText(for: recorder).map(SpeechBoundary.requiredQuiet) ?? 1.6
+            let end = try recorder.append(samples, rate: rate, holding: holding, pauseAfter: delay)
             level = recorder.level
             status = "Listening · \(Int(recorder.activity.duration))s"
             switch end {
