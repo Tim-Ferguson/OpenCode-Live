@@ -5,6 +5,7 @@ struct VoicePill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var permissions = false
+    @State private var showReply = true
     let resize: (CGSize) -> Void
 
     private var sharing: Bool { live.autoScreen || live.share }
@@ -15,7 +16,7 @@ struct VoicePill: View {
         }
         if expanded { return permissions ? "Permissions" : "OpenCode Live" }
         if !live.input.isEmpty { return live.input }
-        return live.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        return showReply ? live.reply.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
     private var width: CGFloat {
         if expanded { return 382 }
@@ -90,9 +91,15 @@ struct VoicePill: View {
         .background(GeometryReader { proxy in
             Color.clear.onChange(of: proxy.size, initial: true) { _, size in resize(size) }
         })
+        .task(id: live.busy || live.listening ? "" : live.reply) {
+            showReply = true
+            guard !live.busy, !live.listening, !live.reply.isEmpty else { return }
+            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            showReply = false
+        }
         .onChange(of: live.listening) { _, active in if active { permissions = false } }
         .onChange(of: live.input) { _, value in
-            if !value.isEmpty && !live.autoSend { expanded = true }
+            if !value.isEmpty && (!live.autoSend || sharing) { expanded = true }
         }
         .onExitCommand {
             if live.countdown > 0 { live.cancelPending() }
