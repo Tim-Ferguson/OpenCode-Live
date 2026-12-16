@@ -82,32 +82,45 @@ import AVFoundation
         folder=nil;listening=false
         if !busy {status="Ready"}
     }
-    func finishMic(){
-        guard listening else{return}
-        guard let recorder,let folder else {silence();return}
-        meter?.invalidate();meter=nil
-        recorder.stop();self.recorder=nil;listening=false
-        let id=speechID
-        let path=recorder.url.path
+    private func decode(_ url: URL, id: UUID) async throws -> String {
         warm()
-        guard let job=decoder,let commands,job.isRunning else {silence();reply="Unable to start Parakeet";return}
-        busy=true;decoding=true;status="Parakeet · Transcribing"
+        guard let job = decoder, let commands, job.isRunning else { throw CocoaError(.fileReadUnknown) }
+        try commands.fileHandleForWriting.write(contentsOf: Data((url.path + "\n").utf8))
+        for _ in 0..<1200 {
+            guard speechID == id else { throw CancellationError() }
+            if let result = try? String(contentsOfFile: url.path + ".txt", encoding: .utf8) {
+                return result.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !job.isRunning || FileManager.default.fileExists(atPath: url.path + ".error") { break }
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        throw CocoaError(.fileReadUnknown)
+    }
+
+    func finishMic() {
+        guard listening else { return }
+        guard let recorder else { silence(); return }
+        meter?.invalidate()
+        recorder.stop()
+        self.recorder = nil
+        listening = false
+        let id = speechID
+        busy = true
+        decoding = true
+        status = "Transcribing"
         Task {
             do {
-                try commands.fileHandleForWriting.write(contentsOf:Data((path+"\n").utf8))
-                for _ in 0..<1200 {
-                    guard speechID==id else{return}
-                    if let result=try? String(contentsOfFile:path+".txt",encoding:.utf8) {
-                        let text=result.trimmingCharacters(in:.whitespacesAndNewlines)
-                        if text.isEmpty {reply="No speech detected. Check Sound → Input."}
-                        else {input+=(input.isEmpty ? "" : " ")+text}
-                        decoding=false;busy=false;silence();return
-                    }
-                    if !job.isRunning || FileManager.default.fileExists(atPath:path+".error"){break}
-                    try await Task.sleep(for:.milliseconds(80))
-                }
-            } catch {}
-            if speechID==id {busy=false;silence();reply="Couldn’t transcribe. Check Spokenly’s Parakeet v3 installation."}
+                let text = try await decode(recorder.url, id: id)
+                guard speechID == id else { return }
+                if text.isEmpty { reply = "No speech detected. Check Sound → Input." }
+                else { input += (input.isEmpty ? "" : " ") + text }
+                decoding = false
+            } catch {
+                guard speechID == id else { return }
+                reply = "Couldn’t transcribe. Check the local Parakeet v3 model."
+            }
+            busy = false
+            silence()
         }
     }
     func mic(){
