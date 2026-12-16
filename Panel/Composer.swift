@@ -57,6 +57,17 @@ struct Composer: View {
             }.font(.callout)
             Divider()
             HStack {
+                Text("OpenCode Go")
+                Spacer()
+                Picker("Model", selection: $live.model) {
+                    ForEach(ReplyModel.allCases, id: \.self) { model in
+                        Text(model.title).tag(model)
+                    }
+                }
+                .labelsHidden().fixedSize().disabled(locked)
+                .help("Switching models starts a new conversation and turns off screen sharing.")
+            }.font(.callout)
+            HStack {
                 Label("Start listening", systemImage: "waveform")
                 Spacer()
                 Text(live.shortcutAvailable ? "⌥ ⇧ Space" : "Use menu bar · Shortcut unavailable")
