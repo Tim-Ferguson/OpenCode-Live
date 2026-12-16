@@ -9,7 +9,6 @@ struct VoicePill: View {
 
     private var sharing: Bool { live.autoScreen || live.share }
     private var detail: String {
-        if live.countdown > 0 { return expanded ? "Sending in \(live.countdown)s" : live.input }
         if live.listening || live.busy {
             return expanded || live.partial.isEmpty ? live.status : live.partial
         }
@@ -51,9 +50,7 @@ struct VoicePill: View {
                             .font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
                     }.frame(height: 28).contentShape(Rectangle())
                 }.help(expanded ? "Collapse" : "Show transcript and controls")
-                if live.countdown > 0 {
-                    Button("Cancel · \(live.countdown)s") { live.cancelPending() }.foregroundStyle(.mint)
-                } else if live.listening || live.busy {
+                if live.listening || live.busy {
                     Button { live.stop() } label: {
                         Image(systemName: "xmark.circle.fill").font(.title3)
                     }.help("Cancel").accessibilityLabel("Cancel")
@@ -103,8 +100,7 @@ struct VoicePill: View {
             if !value.isEmpty && (!live.autoSend || sharing) { expanded = true }
         }
         .onExitCommand {
-            if live.countdown > 0 { live.cancelPending() }
-            else if live.listening || live.busy { live.stop() }
+            if live.listening || live.busy { live.stop() }
             else { expanded = false }
         }
     }

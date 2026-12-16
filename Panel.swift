@@ -21,37 +21,14 @@ import AVFoundation
         self.startMic = startMic
     }
 
-    @Published var input = "" { didSet { cancelPending() } }
+    @Published var input = ""
     @Published var autoSend = UserDefaults.standard.object(forKey: "autoSendVoice") as? Bool ?? true {
         didSet {
-            cancelPending()
             UserDefaults.standard.set(autoSend, forKey: "autoSendVoice")
         }
     }
-    @Published var countdown = 0
     @Published var lastRequest = ""
-    private var pending: Task<Void, Never>?
     private var maySendVoice = false
-
-    func cancelPending() {
-        pending?.cancel()
-        pending = nil
-        if countdown != 0 { countdown = 0 }
-    }
-
-    private func scheduleVoiceSend() {
-        guard autoSend, !share, !autoScreen else { return }
-        countdown = 2
-        pending = Task { [weak self] in
-            for remaining in [1, 0] {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard let self, !Task.isCancelled else { return }
-                self.countdown = remaining
-            }
-            self?.pending = nil
-            self?.send()
-        }
-    }
 
     @Published var reply = ""
     @Published var status = "Ready"
@@ -60,10 +37,10 @@ import AVFoundation
     @Published var watching = false
     @Published var frame: NSImage?
     @Published var target = ""
-    @Published var autoScreen=false { didSet { cancelPending() } }
+    @Published var autoScreen=false
     private var snapshot:Task<Void,Never>?
     private var shotID=UUID()
-    @Published var share = false { didSet { cancelPending() } }
+    @Published var share = false
     private var capture: Task<Void,Never>?
     private var process: Process?
     private var session: String?
@@ -73,7 +50,6 @@ import AVFoundation
         capture?.cancel(); capture=nil; watching=false; frame=nil; target=""; share=false
     }
     func setDisplaySharing(_ enabled: Bool) {
-        cancelPending()
         if !enabled || privacy.require(.screen) { autoScreen = enabled }
     }
 
@@ -177,7 +153,6 @@ import AVFoundation
         decoder=nil;commands=nil
     }
     private func silence(){
-        cancelPending()
         speechID=UUID()
         watchdog?.cancel(); watchdog = nil; level = 0
         recorder?.stop();recorder=nil
@@ -230,14 +205,14 @@ import AVFoundation
                     text = try await decode(url, id: id)
                 }
                 guard speechID == id else { return }
-                if text.isEmpty { reply = "No speech detected. Check Sound → Input." }
+                if !SpeechBoundary.containsRequest(text) { reply = "No speech detected. Check Sound → Input." }
                 else {
                     let empty = input.isEmpty
                     input += (empty ? "" : " ") + text
                     decoding = false
                     busy = false
                     silence()
-                    if empty && canSend { scheduleVoiceSend() }
+                    if empty && canSend && autoSend && !autoScreen && !share { send() }
                     return
                 }
                 decoding = false
@@ -251,7 +226,6 @@ import AVFoundation
     }
     func mic(){
         guard !busy else{return}
-        if countdown > 0 { cancelPending(); return }
         if listening {finishMic();return}
         silence();let id=speechID
         maySendVoice = autoSend && input.isEmpty && !autoScreen && !share
@@ -433,7 +407,7 @@ struct MicControl:NSViewRepresentable {
         return b
     }
     func updateNSView(_ b:MicButton,context:Context){
-        b.isEnabled = !live.busy && live.countdown == 0
+        b.isEnabled = !live.busy
         b.toolTip = live.autoSend ? "Speak, then pause to send. Hold for longer pauses."
                                    : "Speak, then pause to review. Hold for longer pauses."
         let label=live.listening ? "Stop dictation":"Microphone"

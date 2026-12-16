@@ -17,11 +17,11 @@ final class VoiceTrigger: NSObject {
         item.button?.target = self
         item.button?.action = #selector(trigger)
         live.shortcutAvailable = registerShortcut()
-        updates = Publishers.CombineLatest3(live.$listening, live.$busy, live.$countdown)
-            .sink { [weak self] listening, busy, countdown in
+        updates = Publishers.CombineLatest(live.$listening, live.$busy)
+            .sink { [weak self] listening, busy in
                 guard let self, let button = self.item.button else { return }
-                let symbol = countdown > 0 ? "xmark.circle" : listening ? "stop.circle.fill" : "waveform"
-                let action = countdown > 0 ? "Cancel send" : listening ? "Finish speaking" : "Start voice request"
+                let symbol = listening ? "stop.circle.fill" : "waveform"
+                let action = listening ? "Finish speaking" : "Start voice request"
                 let hint = self.live.shortcutAvailable ? " (⌥⇧Space)" : ""
                 button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: action)
                 button.toolTip = "OpenCode Live · " + (busy ? "Working" : action + hint)
