@@ -25,10 +25,16 @@ struct VoiceActivity {
         if rms > threshold {
             voiced += seconds
             lastVoice = duration
-            if voiced >= 0.10 { heardSpeech = true }
-        } else if quiet > 0.25 {
-            voiced = 0
         }
+        // A fan can exceed the initial threshold before we've learned the room
+        // level. Wait for a change in energy before treating it as speech.
+        if !heardSpeech, voiced >= 0.10 {
+            let recent = levels.map(\.rms)
+            if let low = recent.min(), let peak = recent.max(), peak > low * 1.45 {
+                heardSpeech = true
+            }
+        }
+        if quiet > 0.25 { voiced = 0 }
         if duration >= 60 { return .limit }
         if holding { return nil }
         if !heardSpeech && duration >= 10 { return .timeout }

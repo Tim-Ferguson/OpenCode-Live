@@ -30,8 +30,12 @@ struct VoiceActivityTests {
         precondition(step(0.01, 0.1) == nil && tap.lastVoice > prior)
         precondition(tap.observe(rms: 0, seconds: 0.72, holding: false, pauseAfter: 0.7) == .pause)
         tap = VoiceActivity()
-        for _ in 0..<28 { _ = step(0.012, 0.04) }
+        for i in 0..<70 {
+            precondition(step(i.isMultiple(of: 2) ? 0.012 : 0.013, 0.04) == nil)
+        }
+        precondition(!tap.heardSpeech, "fan at startup must not trigger a send")
         for _ in 0..<8 { _ = step(0.055, 0.04) }
+        precondition(tap.heardSpeech)
         for _ in 0..<20 { _ = step(0.012, 0.04) }
         precondition(tap.quiet > 0.7, "background fan")
         print("Voice activity checks passed")
