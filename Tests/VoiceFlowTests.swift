@@ -11,7 +11,7 @@ struct VoiceFlowTests {
         let script = """
         #!/bin/sh
         echo "$*" >> "$(dirname "$0")/calls"
-        echo '{"type":"text","part":{"text":"Received"}}'
+        echo '{"type":"text","sessionID":"first-session","part":{"text":"Received"}}'
         """
         try script.write(to: mock, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: mock.path)
@@ -32,6 +32,7 @@ struct VoiceFlowTests {
         let privacy = PrivacyWindow(granted: { _ in false }, open: { _ in })
         let live = Live(cli: mock, privacy: privacy, requestMic: { true }, startMic: { _, sink in receive = sink })
         live.autoSend = true
+        live.model = .deepSeek
         live.warm()
         func wait(_ condition: () -> Bool) async throws {
             for _ in 0..<4000 {
@@ -63,6 +64,9 @@ struct VoiceFlowTests {
         precondition(live.lastRequest.lowercased().contains("calculator"))
 
         live.input = "private typed draft"
+        live.autoScreen = true
+        live.model = .qwen
+        precondition(!live.autoScreen && live.lastRequest.isEmpty && live.reply.isEmpty)
         try await start()
         receive?(speech, 48000) // Speech resumed. Discard the first proposed ending.
         quiet(0.25)
@@ -90,6 +94,8 @@ struct VoiceFlowTests {
 
         let calls = try String(contentsOf: dir.appendingPathComponent("calls"), encoding: .utf8)
         precondition(calls.split(separator: "\n").count == 2)
+        precondition(calls.contains(ReplyModel.deepSeek.rawValue) && calls.contains(ReplyModel.qwen.rawValue))
+        precondition(!calls.contains("--session"))
         precondition(!calls.contains("private typed draft") && !calls.contains("--file"))
         live.stop()
         print("Voice auto-send, resumed speech, draft isolation, cancellation and permission checks passed.")

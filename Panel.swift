@@ -4,6 +4,18 @@ import ScreenCaptureKit
 
 import AVFoundation
 
+enum ReplyModel: String, CaseIterable {
+    case deepSeek = "opencode-go/deepseek-v4.1-flash-fast"
+    case qwen = "opencode-go/qwen3.8-flash#none"
+
+    var title: String {
+        switch self {
+        case .deepSeek: "DeepSeek Flash Fast"
+        case .qwen: "Qwen Flash"
+        }
+    }
+}
+
 @MainActor final class Live: ObservableObject {
     typealias AudioReceiver = @MainActor ([Float], Double) -> Void
     private let requestMic: () async -> Bool
@@ -24,6 +36,19 @@ import AVFoundation
     }
 
     @Published var input = ""
+    @Published var model = UserDefaults.standard.string(forKey: "replyModel")
+        .flatMap(ReplyModel.init(rawValue:)) ?? .deepSeek {
+        didSet {
+            guard model != oldValue else { return }
+            UserDefaults.standard.set(model.rawValue, forKey: "replyModel")
+            // Keep previous conversation history and attachments with the old model.
+            session = nil
+            lastRequest = ""
+            reply = ""
+            stopWatch()
+            autoScreen = false
+        }
+    }
     @Published var autoSend = UserDefaults.standard.object(forKey: "autoSendVoice") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(autoSend, forKey: "autoSendVoice")
@@ -365,7 +390,7 @@ import AVFoundation
         }
     }
     private func launch(_ text:String,_ display:Data?, preserveDraft: Bool){
-        var args=["run","--archived","--format","json","--agent","desktop","-m","opencode-go/deepseek-v4.1-flash-fast"]
+        var args=["run","--archived","--format","json","--agent","desktop","-m",model.rawValue]
         if let session {args += ["--session",session]}
         var file:URL?
         if share || display != nil {
