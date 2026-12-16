@@ -56,9 +56,11 @@ import AVFoundation
             }
         }
     }
-    private var recorder:AVAudioRecorder?
+    private var recorder: VoiceCapture?
+    @Published var level: Float = 0
+    var holding = false
+    private var watchdog: Task<Void, Never>?
     private var decoder:Process?
-    private var meter:Timer?
     private var folder:URL?
     private var commands:Pipe?
     private var decoding=false
@@ -75,7 +77,7 @@ import AVFoundation
     }
     private func silence(){
         speechID=UUID()
-        meter?.invalidate();meter=nil
+        watchdog?.cancel(); watchdog = nil; level = 0
         recorder?.stop();recorder=nil
         if decoding {shutdown();decoding=false}
         if let folder {try? FileManager.default.removeItem(at:folder)}
@@ -99,8 +101,9 @@ import AVFoundation
 
     func finishMic() {
         guard listening else { return }
-        guard let recorder else { silence(); return }
-        meter?.invalidate()
+        guard let recorder, let folder else { silence(); return }
+        watchdog?.cancel()
+        let url = folder.appendingPathComponent("final.wav")
         recorder.stop()
         self.recorder = nil
         listening = false
@@ -110,7 +113,8 @@ import AVFoundation
         status = "Transcribing"
         Task {
             do {
-                let text = try await decode(recorder.url, id: id)
+                try recorder.write(to: url)
+                let text = try await decode(url, id: id)
                 guard speechID == id else { return }
                 if text.isEmpty { reply = "No speech detected. Check Sound → Input." }
                 else { input += (input.isEmpty ? "" : " ") + text }
@@ -136,23 +140,48 @@ import AVFoundation
                 let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
                 folder=dir
-                let rec=try AVAudioRecorder(url:dir.appendingPathComponent("audio.wav"),settings:[
-                    AVFormatIDKey:kAudioFormatLinearPCM,AVSampleRateKey:16000.0,AVNumberOfChannelsKey:1,AVLinearPCMBitDepthKey:16])
-                recorder=rec;rec.isMeteringEnabled=true
-                guard rec.record() else {silence();reply="Couldn’t start the microphone. Check Sound → Input.";return}
-                status="Recording · 0s"
-                meter=Timer.scheduledTimer(withTimeInterval:0.15,repeats:true){_ in
-                    Task { @MainActor in
-                        guard self.speechID==id,self.listening else{return}
-                        guard rec.isRecording else {self.finishMic();return}
-                        rec.updateMeters()
-                        let bars=max(0,min(6,Int((rec.averagePower(forChannel:0)+55)/8)))
-                        self.status="Recording · "+String(Int(rec.currentTime))+"s "+String(repeating:"▮",count:bars)
+                let take = VoiceCapture()
+                recorder = take
+                try take.start { [weak self] samples, rate in
+                    guard let self, self.speechID == id, self.listening else { return }
+                    self.receive(samples, rate: rate)
+                }
+                status = "Listening"
+                watchdog = Task { [weak self] in
+                    var elapsed = -1.0
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(3))
+                        guard let self, self.speechID == id, self.listening else { return }
+                        if elapsed == take.activity.duration {
+                            self.silence()
+                            self.reply = "Microphone stopped. Check Sound → Input."
+                            return
+                        }
+                        elapsed = take.activity.duration
                     }
                 }
             } catch {silence();reply=error.localizedDescription}
         }
     }
+    private func receive(_ samples: [Float], rate: Double) {
+        guard let recorder else { return }
+        do {
+            let end = try recorder.append(samples, rate: rate, holding: holding)
+            level = recorder.level
+            status = "Listening · \(Int(recorder.activity.duration))s"
+            switch end {
+            case .pause, .limit: finishMic()
+            case .timeout:
+                silence()
+                reply = "No speech detected. Check Sound → Input."
+            case nil: break
+            }
+        } catch {
+            silence()
+            reply = error.localizedDescription
+        }
+    }
+
     func stop(){
         shotID=UUID();snapshot?.cancel();snapshot=nil
         let decoderWasRunning = decoding
@@ -247,10 +276,11 @@ final class MicButton:NSButton {
     override func mouseDown(with event:NSEvent){
         guard isEnabled,let live else{return}
         down=live.listening ? nil : event.timestamp
+        live.holding = down != nil
         live.mic()
     }
     override func mouseUp(with event:NSEvent){
-        defer {down=nil}
+        defer {down=nil; live?.holding = false}
         if let down,event.timestamp-down>=0.30 {live?.finishMic()}
     }
     override func accessibilityPerformPress()->Bool {
