@@ -9,12 +9,14 @@ struct VoicePill: View {
 
     private var sharing: Bool { live.autoScreen || live.share }
     private var detail: String {
+        let answer = live.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !expanded && live.receivingReply { return answer }
         if live.listening || live.busy {
             return expanded || live.partial.isEmpty ? live.status : live.partial
         }
         if expanded { return "OpenCode Live" }
-        if !live.input.isEmpty { return live.input }
-        return showReply ? live.reply.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        if showReply && !answer.isEmpty { return answer }
+        return live.input
     }
     private var width: CGFloat {
         if expanded { return 382 }

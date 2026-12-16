@@ -46,6 +46,7 @@ import AVFoundation
     @Published var share = false
     private var capture: Task<Void,Never>?
     private var process: Process?
+    var receivingReply: Bool { process != nil && !reply.isEmpty }
     private var session: String?
     private var pid: pid_t = 0
     private var speechID = UUID()
@@ -224,6 +225,7 @@ import AVFoundation
                     if canSend && autoSend && initialSharing == (autoScreen, share) {
                         submit(text, voice: true)
                     } else {
+                        reply = ""
                         input += (input.isEmpty ? "" : " ") + text
                     }
                     return
@@ -327,7 +329,10 @@ import AVFoundation
         // permission, capture or CLI startup fails before dispatch.
         let preserveDraft = voice && !input.isEmpty
         if voice && !preserveDraft { input = text }
-        if voice { lastRequest = text }
+        if voice {
+            lastRequest = text
+            reply = ""
+        }
         if share || autoScreen {
             guard privacy.require(.screen) else { return }
         }
