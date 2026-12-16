@@ -16,12 +16,20 @@ You need an Apple Silicon Mac, macOS 14.2 or newer, Swift 6.2 or newer, and Open
 ./build.sh
 ./install.sh
 opencode reload
-open "build/OpenCode Live.app"
+open build
 ```
 
-The build downloads FluidAudio through Swift Package Manager and signs the app locally. To install it permanently, copy the app to your Applications folder before granting permissions. Rebuilding may reset macOS approvals.
+Swift Package Manager downloads FluidAudio during the build. The build script signs the app on your Mac. Move **OpenCode Live.app** from the build folder into Applications or `~/Applications` and open it there. If you run the app from a repo on your Desktop, macOS may ask for Desktop folder access during a drag. You may need to renew permissions after rebuilding.
 
-Expand the pill with the chevron and click the shield for **Permissions**. Open a setting, then drag the app into its list or use the + button. Turn on the switch yourself. Use the host macOS names in its prompt. For OpenCode Desktop, start with OpenCode for Accessibility (input) and Screen Recording (window screenshots). Give OpenCode Live microphone access for voice and Screen Recording for preview or display sharing. Reopen the relevant app after a permission change.
+### Permissions on first use
+
+Use the feature you want. If macOS blocks it, look for a small card beside the relevant System Settings pane. Drag the app shown on the card into the list and turn on its switch. If you prefer the + button, use **Show in Finder** to locate that copy.
+
+- **Voice** uses the OpenCode Live microphone permission. Accept the first macOS prompt or turn on the existing switch in Microphone. You do not need to drag an app for this.
+- **Preview window** and **Send display** use Screen Recording for OpenCode Live.
+- **Desktop actions** use Accessibility for labels and input, or Screen Recording for screenshots. Grant these to the host running the OpenCode service, usually OpenCode. Follow the macOS prompt if it names a different host.
+
+The card closes when macOS reports access. You can also dismiss it with ×. Restart the affected app if macOS requests it. Return to the target window and retry the action. OpenCode Live does not replay a blocked command after you switch to Settings.
 
 ## Try it
 
@@ -40,7 +48,7 @@ For a desktop test, ask “Open Calculator and list its buttons.” Check the de
 
 ## Local tests
 
-Run `./Tests/run.sh` on macOS with the Samantha voice available. The tests build the app, synthesize speech and run Parakeet. They use a mock CLI for the send and cancellation checks. They do not use your microphone or model account.
+Run `./Tests/run.sh` on macOS with the Samantha voice available. The tests build the app, synthesize speech and run Parakeet. They use a mock CLI for the send and cancellation checks. They also check permission routing and card dismissal with simulated grants. If you have Bun, the script tests the desktop plugin with a mock helper. The tests do not use your microphone or model account.
 
 ## Privacy and limitations
 
