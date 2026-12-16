@@ -63,7 +63,38 @@ import AVFoundation
     private var decoder:Process?
     private var folder:URL?
     private var commands:Pipe?
+    @Published var partial = ""
+    private var previewing = false
+    private var nextPreview = 0.65
     private var decoding=false
+
+    private func previewSpeech(_ take: VoiceCapture) {
+        guard !previewing, let folder, take.activity.duration >= nextPreview else { return }
+        let id = speechID
+        let url = folder.appendingPathComponent("preview.wav")
+        previewing = true
+        Task {
+            guard speechID == id, listening else { return }
+            defer {
+                if speechID == id {
+                    previewing = false
+                    nextPreview = take.activity.duration + 0.55
+                    for suffix in ["", ".txt", ".error"] {
+                        try? FileManager.default.removeItem(atPath: url.path + suffix)
+                    }
+                }
+            }
+            do {
+                try take.write(to: url)
+                let text = try await decode(url, id: id)
+                if speechID == id && listening { partial = text }
+            } catch {
+                // A missing preview must not prevent a final pass.
+                if speechID == id && listening { shutdown() }
+            }
+        }
+    }
+
     func warm(){
         if decoder?.isRunning==true {return}
         let p=Process(),pipe=Pipe()
@@ -79,7 +110,11 @@ import AVFoundation
         speechID=UUID()
         watchdog?.cancel(); watchdog = nil; level = 0
         recorder?.stop();recorder=nil
-        if decoding {shutdown();decoding=false}
+        if decoding || previewing { shutdown() }
+        decoding = false
+        previewing = false
+        nextPreview = 0.65
+        partial = ""
         if let folder {try? FileManager.default.removeItem(at:folder)}
         folder=nil;listening=false
         if !busy {status="Ready"}
@@ -113,6 +148,7 @@ import AVFoundation
         status = "Transcribing"
         Task {
             do {
+                guard speechID == id else { return }
                 try recorder.write(to: url)
                 let text = try await decode(url, id: id)
                 guard speechID == id else { return }
@@ -132,7 +168,7 @@ import AVFoundation
         if listening {finishMic();return}
         silence();let id=speechID
         listening=true;status="Starting…"
-        Task {
+        Task { [self] in
             let allowed=await AVCaptureDevice.requestAccess(for:.audio)
             guard speechID==id,listening else{return}
             guard allowed else {silence();reply="Allow OpenCode Live in Privacy & Security → Microphone.";return}
@@ -174,7 +210,7 @@ import AVFoundation
             case .timeout:
                 silence()
                 reply = "No speech detected. Check Sound → Input."
-            case nil: break
+            case nil: previewSpeech(recorder)
             }
         } catch {
             silence()
@@ -324,7 +360,7 @@ struct PanelView: View {
                     Toggle("Window only next",isOn:$live.share).disabled(live.frame==nil || live.busy)
                 }.font(.caption)
             }
-            ScrollView {Text(live.reply).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(height:100)
+            ScrollView {Text(live.partial.isEmpty ? live.reply : live.partial).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(height:100)
             HStack {
                 MicControl(live:live).frame(width:38,height:28)
                 TextField("Ask about your Mac",text:$live.input).onSubmit {live.send()}.disabled(live.busy)
