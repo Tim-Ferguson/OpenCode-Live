@@ -5,7 +5,7 @@ final class PrivacyWindow {
     private var panel: NSPanel?
     private var polling: Task<Void, Never>?
     private var completion: ((Bool) -> Void)?
-    private(set) var current: PrivacyAccess?
+    @Published private(set) var current: PrivacyAccess?
     private let granted: (PrivacyAccess) -> Bool
     private let open: (URL) -> Void
 

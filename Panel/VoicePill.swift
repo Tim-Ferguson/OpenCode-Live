@@ -88,6 +88,17 @@ struct VoicePill: View {
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
             showReply = false
         }
+        .onReceive(live.privacy.$current) { access in
+            if access != nil { expanded = false }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(
+            for: NSWorkspace.didActivateApplicationNotification
+        )) { notification in
+            guard live.busy,
+                  let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.bundleIdentifier == "com.apple.systempreferences" else { return }
+            expanded = false
+        }
         .onChange(of: live.input) { _, value in
             if !value.isEmpty && (!live.autoSend || sharing) { expanded = true }
         }
