@@ -4,7 +4,6 @@ struct VoicePill: View {
     @ObservedObject var live: Live
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
-    @State private var permissions = false
     @State private var showReply = true
     let resize: (CGSize) -> Void
 
@@ -14,7 +13,7 @@ struct VoicePill: View {
         if live.listening || live.busy {
             return expanded || live.partial.isEmpty ? live.status : live.partial
         }
-        if expanded { return permissions ? "Permissions" : "OpenCode Live" }
+        if expanded { return "OpenCode Live" }
         if !live.input.isEmpty { return live.input }
         return showReply ? live.reply.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
@@ -30,7 +29,6 @@ struct VoicePill: View {
                 MicControl(live: live).frame(width: 28, height: 28)
                     .background(.white.opacity(0.10), in: Circle())
                 Button {
-                    permissions = false
                     expanded.toggle()
                 } label: {
                     HStack(spacing: 8) {
@@ -60,20 +58,13 @@ struct VoicePill: View {
                         Image(systemName: "xmark.circle.fill").font(.title3)
                     }.help("Cancel").accessibilityLabel("Cancel")
                 } else if expanded {
-                    Button { permissions.toggle() } label: {
-                        Image(systemName: permissions ? "keyboard" : "lock.shield")
-                    }.help(permissions ? "Back to request" : "Permissions")
-                        .accessibilityLabel(permissions ? "Back to request" : "Permissions")
                     Button { live.sessionReset() } label: { Image(systemName: "plus.bubble") }
                         .help("New conversation").accessibilityLabel("New conversation")
                     Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
                         .help("Quit").accessibilityLabel("Quit")
                 }
             }.buttonStyle(.plain).padding(.leading, 6).padding(.trailing, 14).frame(height: 40)
-            if expanded {
-                if permissions { Permissions() }
-                else { Composer(live: live) }
-            }
+            if expanded { Composer(live: live) }
         }
         .frame(width: width)
         .fixedSize()
@@ -97,7 +88,6 @@ struct VoicePill: View {
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
             showReply = false
         }
-        .onChange(of: live.listening) { _, active in if active { permissions = false } }
         .onChange(of: live.input) { _, value in
             if !value.isEmpty && (!live.autoSend || sharing) { expanded = true }
         }
