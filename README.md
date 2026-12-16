@@ -6,7 +6,7 @@ This is an independent prototype. It uses OpenCode's CLI and your configured mod
 
 ## Setup
 
-You need an Apple Silicon Mac, macOS 14.2 or newer, Swift 6.2 or newer, and OpenCode v2. The prototype was developed against OpenCode 2.5.1. It expects the CLI at `/opt/homebrew/bin/opencode` and access to `opencode-go/deepseek-v4.1-flash-fast`. Change those values in Panel.swift before building if needed. Choose a model with image and tool support.
+You need an Apple Silicon Mac, macOS 14.2 or newer, Swift 6.2 or newer, and OpenCode v2. The prototype was developed against OpenCode 2.5.1. It expects the CLI at `/opt/homebrew/bin/opencode` and access to an OpenCode Go model. In the expanded pill, choose DeepSeek Flash Fast (`opencode-go/deepseek-v4.1-flash-fast`) or Qwen Flash with thinking off (`opencode-go/qwen3.8-flash#none`). When you change models, you start a new conversation with screen sharing off. You keep your typed draft.
 
 1. Sign into OpenCode and check your available models with `opencode models`.
 2. Review `live.ts`, `desktop.md`, and `install.sh`. The installer replaces the three files listed under Removal.
@@ -33,15 +33,15 @@ The card closes when macOS reports access. You can also dismiss it with ×. Rest
 
 ## Try it
 
-Press **⌥⇧Space** and say “What is 23 times 19?” You should see a live transcript, a countdown, and the answer 437. Expand the pill to compare the submitted text with the reply. If another app owns the shortcut, use the menu bar waveform.
+Press **⌥⇧Space** and say “What is 23 times 19?” You should see a live transcript followed by the answer 437. Expand the pill to compare the submitted text with the reply. If another app owns the shortcut, use the menu bar waveform.
 
-- **Tap to talk.** Start one recording per request. Pause for 1.6 seconds after speaking to finish. You have two seconds to cancel with the shortcut, the menu bar button or Cancel. You can edit the draft after canceling. Click × during recording to discard the take.
+- **Tap to talk.** Start one recording per request. With **Auto-send voice** on (the default), pause to send without a countdown. Click × while speaking to discard the take. If you trigger the microphone a second time, you finish and send.
 - **Hold to talk.** Hold the pill microphone for at least 0.3 seconds and release to finish. Use this for longer pauses. You can also tap again to finish a recording.
-- **Review before sending.** Turn off **Auto-send voice** in the expanded pill. The app remembers your choice. Existing drafts and image attachments require a manual send. Type or edit the request and click the arrow to send.
-- **Timing.** If you stay quiet for 10 seconds after tapping, recording stops. At 60 seconds, review the transcript before sending. Background noise or a quiet microphone can affect pause detection.
-- **Local speech.** Parakeet revises the transcript while you talk and processes the whole recording when you finish. FluidAudio may download missing assets to `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3`. You can type while the model loads.
-- **Send display.** Turn this on to attach a screenshot of the display under the pointer, including its menu bar. Check for sensitive content first.
-- **Preview window.** Bring the target app to the front, then click Preview window. Select Window only next to substitute that image for the next command.
+- **Review before sending.** Turn off **Auto-send voice** in the expanded pill. The app remembers your choice. In review mode, you can add dictation to your draft and click the arrow to send. With auto-send on, you send the spoken request and keep any typed draft separate.
+- **Timing.** Allow about 0.6 to 1 second of silence after a complete phrase. After unfinished English phrases such as “open Calculator and…” you get up to 2 seconds to continue. If you stay quiet for 10 seconds after tapping, recording stops. At 60 seconds, review the transcript before sending. Background noise or a quiet microphone can affect pause detection.
+- **Local speech.** You can see a local Parakeet transcript while you talk. During a pause, OpenCode Live prepares the full transcript on your Mac. If you keep speaking, you can finish the request in the same recording. FluidAudio may download missing assets to `~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3`. You can type while the model loads.
+- **Send display.** Turn this on to attach a screenshot of the display under the pointer, including its menu bar. With auto-send on, you also share this image when you pause. Check for sensitive content before you speak.
+- **Preview window.** Bring the target app to the front, then click Preview window. Select Window only next to substitute that image for the next command, including a voice request.
 - **Cancel and quit.** Click × to request cancellation during a run. You cannot undo actions or guarantee that a tool in progress will stop. Expand the idle pill and use the plus button for a new conversation or the power button to quit.
 
 For a desktop test, ask “Open Calculator and list its buttons.” Check the destination before approving actions. Keep the target app in front during input.
