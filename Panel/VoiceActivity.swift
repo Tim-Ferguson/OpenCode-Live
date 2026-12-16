@@ -1,25 +1,38 @@
-// Keep short pauses inside a sentence. Require speech before ending on silence.
+/// Estimate the room level from the quieter frames of recent audio. Use a
+/// lower release threshold so soft syllables keep a phrase alive.
 struct VoiceActivity {
     enum End { case pause, timeout, limit }
     private(set) var duration = 0.0
     private(set) var heardSpeech = false
+    private(set) var lastVoice = 0.0
+    var quiet: Double { duration - lastVoice }
     private var voiced = 0.0
-    private var quiet = 0.0
+    private var levels: [(time: Double, rms: Float)] = []
+    private var noise: Float = 0.0007
 
-    mutating func observe(rms: Float, seconds: Double, holding: Bool) -> End? {
+    mutating func observe(rms: Float, seconds: Double, holding: Bool, pauseAfter: Double = 1.6) -> End? {
         duration += seconds
-        if rms > 0.009 {
+        levels.append((duration, rms))
+        levels.removeAll { $0.time < duration - 2.5 }
+        if levels.count >= 5 {
+            let sorted = levels.map(\.rms).sorted()
+            let floor = min(0.025, max(0.0005, sorted[sorted.count / 8]))
+            // Learn falling levels quickly. Avoid learning a word as background.
+            noise += (floor - noise) * (floor < noise ? 0.65 : 0.12)
+        }
+
+        let threshold = max(0.0015, noise * (heardSpeech && quiet < 0.18 ? 1.65 : 2.3))
+        if rms > threshold {
             voiced += seconds
-            quiet = 0
-            if voiced >= 0.15 { heardSpeech = true }
-        } else {
-            quiet += seconds
-            if quiet > 0.25 { voiced = 0 }
+            lastVoice = duration
+            if voiced >= 0.10 { heardSpeech = true }
+        } else if quiet > 0.25 {
+            voiced = 0
         }
         if duration >= 60 { return .limit }
         if holding { return nil }
         if !heardSpeech && duration >= 10 { return .timeout }
-        if heardSpeech && quiet >= 1.6 { return .pause }
+        if heardSpeech && quiet >= pauseAfter { return .pause }
         return nil
     }
 }
