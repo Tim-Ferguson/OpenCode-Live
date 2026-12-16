@@ -65,7 +65,7 @@ struct Composer: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Auto-send voice").fontWeight(.medium)
-                    Text(live.autoSend ? "You have 2 seconds to cancel. Drafts and images need review."
+                    Text(live.autoSend ? "Pause to send. Voice uses your sharing settings and leaves typed drafts alone."
                                        : "Pause to finish. Review your words before sending.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

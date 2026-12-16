@@ -9,14 +9,16 @@ import AVFoundation
     private let requestMic: () async -> Bool
     private let startMic: @MainActor (VoiceCapture, @escaping AudioReceiver) throws -> Void
     private let cli: URL
-    let privacy = PrivacyWindow()
+    let privacy: PrivacyWindow
 
     init(cli: URL = URL(fileURLWithPath: "/opt/homebrew/bin/opencode"),
+         privacy: PrivacyWindow? = nil,
          requestMic: @escaping () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) },
          startMic: @escaping @MainActor (VoiceCapture, @escaping AudioReceiver) throws -> Void = {
              try $0.start(receive: $1)
          }) {
         self.cli = cli
+        self.privacy = privacy ?? PrivacyWindow()
         self.requestMic = requestMic
         self.startMic = startMic
     }
@@ -29,6 +31,7 @@ import AVFoundation
     }
     @Published var lastRequest = ""
     private var maySendVoice = false
+    private var initialSharing: (display: Bool, window: Bool) = (false, false)
 
     @Published var reply = ""
     @Published var status = "Ready"
@@ -207,12 +210,14 @@ import AVFoundation
                 guard speechID == id else { return }
                 if !SpeechBoundary.containsRequest(text) { reply = "No speech detected. Check Sound → Input." }
                 else {
-                    let empty = input.isEmpty
-                    input += (empty ? "" : " ") + text
                     decoding = false
                     busy = false
                     silence()
-                    if empty && canSend && autoSend && !autoScreen && !share { send() }
+                    if canSend && autoSend && initialSharing == (autoScreen, share) {
+                        submit(text, voice: true)
+                    } else {
+                        input += (input.isEmpty ? "" : " ") + text
+                    }
                     return
                 }
                 decoding = false
@@ -228,7 +233,8 @@ import AVFoundation
         guard !busy else{return}
         if listening {finishMic();return}
         silence();let id=speechID
-        maySendVoice = autoSend && input.isEmpty && !autoScreen && !share
+        maySendVoice = autoSend
+        initialSharing = (autoScreen, share)
         listening=true;status="Starting…"
         Task { [self] in
             let allowed = await requestMic()
@@ -303,12 +309,21 @@ import AVFoundation
     func send(){
         if listening {finishMic();return}
         let text=input.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !busy,!text.isEmpty else{return}
+        submit(text, voice: false)
+    }
+
+    private func submit(_ text: String, voice: Bool) {
+        guard !busy, !text.isEmpty else { return }
         silence()
+        // Preserve unrelated typed text. Keep the dictated request editable if
+        // permission, capture or CLI startup fails before dispatch.
+        let preserveDraft = voice && !input.isEmpty
+        if voice && !preserveDraft { input = text }
+        if voice { lastRequest = text }
         if share || autoScreen {
             guard privacy.require(.screen) else { return }
         }
-        if share || !autoScreen {launch(text,nil);return}
+        if share || !autoScreen { launch(text, nil, preserveDraft: preserveDraft); return }
         let token=UUID();shotID=token
         busy=true;status="Capturing display"
         let mouse=NSEvent.mouseLocation
@@ -328,7 +343,7 @@ import AVFoundation
                 guard shotID==token else{return}
                 guard let jpg=NSBitmapImageRep(cgImage:image).representation(using:.jpeg,properties:[.compressionFactor:0.88]) else {throw CocoaError(.fileWriteUnknown)}
                 busy=false;status="Ready";snapshot=nil
-                launch(text,jpg)
+                launch(text, jpg, preserveDraft: preserveDraft)
             } catch {
                 guard shotID==token else{return}
                 snapshot=nil;busy=false;status="Ready"
@@ -336,7 +351,7 @@ import AVFoundation
             }
         }
     }
-    private func launch(_ text:String,_ display:Data?){
+    private func launch(_ text:String,_ display:Data?, preserveDraft: Bool){
         var args=["run","--archived","--format","json","--agent","desktop","-m","opencode-go/deepseek-v4.1-flash-fast"]
         if let session {args += ["--session",session]}
         var file:URL?
@@ -357,7 +372,8 @@ import AVFoundation
         var env=ProcessInfo.processInfo.environment;env["PATH"]="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";p.environment=env
         do {try p.run()} catch {if let file {try? FileManager.default.removeItem(at:file)};reply=error.localizedDescription;return}
         lastRequest = text
-        process=p;busy=true;input="";reply="";status="Thinking"
+        if !preserveDraft { input = "" }
+        process=p;busy=true;reply="";status="Thinking"
         Task {
             defer {if let file {try? FileManager.default.removeItem(at:file)}}
             var last=""
@@ -374,7 +390,7 @@ import AVFoundation
                 }
             } catch {last=error.localizedDescription}
             guard process===p else{return}
-            if reply.isEmpty {reply=last.isEmpty ? "No response. Check OpenCode sign-in." : last;input=text}
+            if reply.isEmpty {reply=last.isEmpty ? "No response. Check OpenCode sign-in." : last; if !preserveDraft { input = text }}
             process=nil;busy=false;status="Ready"
         }
     }
