@@ -5,6 +5,21 @@ import ScreenCaptureKit
 import AVFoundation
 
 @MainActor final class Live: ObservableObject {
+    typealias AudioReceiver = @MainActor ([Float], Double) -> Void
+    private let requestMic: () async -> Bool
+    private let startMic: @MainActor (VoiceCapture, @escaping AudioReceiver) throws -> Void
+    private let cli: URL
+
+    init(cli: URL = URL(fileURLWithPath: "/opt/homebrew/bin/opencode"),
+         requestMic: @escaping () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) },
+         startMic: @escaping @MainActor (VoiceCapture, @escaping AudioReceiver) throws -> Void = {
+             try $0.start(receive: $1)
+         }) {
+        self.cli = cli
+        self.requestMic = requestMic
+        self.startMic = startMic
+    }
+
     @Published var input = "" { didSet { cancelPending() } }
     @Published var autoSend = UserDefaults.standard.object(forKey: "autoSendVoice") as? Bool ?? true {
         didSet {
@@ -213,7 +228,7 @@ import AVFoundation
         maySendVoice = autoSend && input.isEmpty && !autoScreen && !share
         listening=true;status="Starting…"
         Task { [self] in
-            let allowed=await AVCaptureDevice.requestAccess(for:.audio)
+            let allowed = await requestMic()
             guard speechID==id,listening else{return}
             guard allowed else {silence();reply="Allow OpenCode Live in Privacy & Security → Microphone.";return}
             do {
@@ -222,7 +237,7 @@ import AVFoundation
                 folder=dir
                 let take = VoiceCapture()
                 recorder = take
-                try take.start { [weak self] samples, rate in
+                try startMic(take) { [weak self] samples, rate in
                     guard let self, self.speechID == id, self.listening else { return }
                     self.receive(samples, rate: rate)
                 }
@@ -271,7 +286,7 @@ import AVFoundation
         silence()
         if let p=process {process=nil;if p.isRunning {p.terminate()}}
         if let session, busy, decoderWasRunning == false {
-            let p=Process();p.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/opencode")
+            let p=Process();p.executableURL = cli
             p.arguments=["api","POST","/api/session/"+session+"/interrupt","-d","{}"]
             try? p.run()
         }
@@ -325,7 +340,7 @@ import AVFoundation
         args += ["--",source+"Mac local time: "+clock+". "+text]
         share=false
         let p=Process(), pipe=Pipe()
-        p.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/opencode")
+        p.executableURL = cli
         p.arguments=args;p.standardOutput=pipe;p.standardError=pipe
         p.currentDirectoryURL=FileManager.default.temporaryDirectory
         var env=ProcessInfo.processInfo.environment;env["PATH"]="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";p.environment=env
@@ -427,6 +442,7 @@ final class Floating: NSPanel {override var canBecomeKey:Bool {true}}
     }
     func applicationWillTerminate(_ notification:Notification){trigger?.invalidate();live.stop();live.stopWatch()}
 }
+#if !PANEL_TESTS
 @main
 struct OpenCodeLive {
     @MainActor static func main() {
@@ -437,3 +453,4 @@ struct OpenCodeLive {
         withExtendedLifetime(host) { app.run() }
     }
 }
+#endif
