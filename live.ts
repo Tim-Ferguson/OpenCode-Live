@@ -13,6 +13,10 @@ async function confirm(action:string,input:any,call:any) {
   const tree=action==="tree" && typeof sessionID==="string" && sessionID.length>0
   const front=JSON.parse((await run(helper,["front"],{signal,timeout:4000})).stdout)
   if(front.pid!==input.pid) throw Error("Focus changed. Stop and check the front app.")
+  // The helper owns this check because macOS grants access to its host.
+  // A visit to Settings changes focus and cancels the original action.
+  await run(helper,["check",action],{signal,timeout:180000})
+  signal.throwIfAborted()
   const key=JSON.stringify([sessionID,front.pid,front.app])
   if(tree && grants.has(key)) return
   const message=action==="key" ? "Press "+input.key+"?" :

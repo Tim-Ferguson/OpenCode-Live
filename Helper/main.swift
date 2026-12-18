@@ -11,6 +11,27 @@ func emit(_ value:Any) {
 }
 let args = Array(CommandLine.arguments.dropFirst())
 let workspace = NSWorkspace.shared
+// Check in the service's process tree. The panel has separate privacy grants.
+if args.first == "check" {
+    guard args.count == 2, let access = PrivacyAccess.forTool(args[1]) else {
+        fail("Unknown permission check")
+    }
+    if access.granted { exit(0) }
+    MainActor.assumeIsolated {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        let guide = PrivacyWindow()
+        let allowed = guide.require(access, application: PrivacyAccess.hostApplication()) { granted in
+            if granted {
+                fail("Access changed. Stop and ask the user to focus the target and try again.")
+            }
+            fail("Permission setup dismissed. Stop without retrying.")
+        }
+        if allowed { exit(0) }
+        withExtendedLifetime(guide) { application.run() }
+    }
+    exit(1)
+}
 let trusted = AXIsProcessTrusted()
 let screen = CGPreflightScreenCaptureAccess()
 if args.first == "status" {
